@@ -177,3 +177,80 @@ def test_get_current_user_with_expired_token(client):
 
     assert response.status_code == 401
     assert response.json()["detail"] == "Invalid or expired token"
+
+def create_logged_in_user(client, email):
+    client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "password": "TestPassword123"
+        }
+    )
+
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": email,
+            "password": "TestPassword123"
+        }
+    )
+
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_refresh_token_rotation(client):
+    tokens = create_logged_in_user(client, "refresh@example.com")
+
+    old_refresh_token = tokens["refresh_token"]
+
+    response = client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": old_refresh_token}
+    )
+
+    assert response.status_code == 200
+
+    new_tokens = response.json()
+
+    assert new_tokens["access_token"]
+    assert new_tokens["refresh_token"]
+    assert new_tokens["refresh_token"] != old_refresh_token
+
+    # Old refresh token must no longer work.
+    old_response = client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": old_refresh_token}
+    )
+
+    assert old_response.status_code == 401
+
+
+def test_refresh_with_invalid_token(client):
+    response = client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": "invalid-token"}
+    )
+
+    assert response.status_code == 401
+
+
+def test_logout_revokes_refresh_token(client):
+    tokens = create_logged_in_user(client, "logout@example.com")
+
+    refresh_token = tokens["refresh_token"]
+
+    logout_response = client.post(
+        "/api/v1/auth/logout",
+        json={"refresh_token": refresh_token}
+    )
+
+    assert logout_response.status_code == 200
+
+    # Revoked refresh token cannot be reused.
+    refresh_response = client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": refresh_token}
+    )
+
+    assert refresh_response.status_code == 401
