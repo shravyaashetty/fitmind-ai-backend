@@ -23,6 +23,7 @@ from app.models.knowledge_document import KnowledgeDocument
 from app.models.notification import Notification
 from app.models.user_preference import UserPreference
 from app.models.audit_log import AuditLog
+from app.models.refresh_token import RefreshToken
 
 __all__ = [
     "User",
@@ -50,4 +51,5 @@ __all__ = [
     "Notification",
     "UserPreference",
     "AuditLog",
+    "RefreshToken"
 ]

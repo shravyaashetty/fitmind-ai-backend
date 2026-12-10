@@ -61,3 +61,20 @@ def decode_access_token(token: str) -> dict:
     )
 
     return payload
+
+
+def generate_refresh_token() -> str:
+    return secrets.token_urlsafe(64)
+
+
+def hash_refresh_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def get_refresh_token_expiry() -> datetime:
+    expiry = datetime.now(timezone.utc) + timedelta(
+        days=settings.REFRESH_TOKEN_EXPIRE_DAYS
+    )
+
+    # Store UTC as a naive datetime for consistent MySQL comparisons.
+    return expiry.replace(tzinfo=None)
