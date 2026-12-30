@@ -154,7 +154,10 @@ class SupervisorDecision(BaseModel):
     )
 
     intent_category: str = Field(
-        description="Category of the user's request."
+        description=(
+            "Required category of the user's request, selected from the "
+            "categories defined in the Supervisor prompt."
+        )
     )
 
     # Agent selection

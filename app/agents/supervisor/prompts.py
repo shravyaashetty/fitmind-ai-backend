@@ -303,6 +303,24 @@ If a missing detail fundamentally prevents safe or meaningful
 execution, mark the intent as clarification_required and
 do not dispatch agents unnecessarily.
 
+## Conversation follow-ups and prior specialist results
+
+Use the recent conversation history to understand references
+to earlier requests and responses. The user context may also
+contain prior workout, nutrition, or micronutrient results.
+
+- Resolve follow-ups such as "explain the exercises in that plan"
+  using the prior conversation and workout result when available.
+- When a relevant prior specialist result exists, route the follow-up
+  to that specialist and use the existing result as context. Do not ask
+  the user to resend information already present.
+- For a follow-up about a prior workout, select workout; for a prior
+  nutrition plan, select nutrition; for prior micronutrient analysis,
+  select micronutrient. Select multiple agents only when needed.
+- Ask for clarification only when the relevant prior context is absent
+  or the reference remains genuinely ambiguous after reviewing it.
+- Continue to apply all health and safety rules to follow-up requests.
+
 ---
 
 # 7. HEALTH AND SAFETY PRIORITY
@@ -399,12 +417,28 @@ for application logs and orchestration decisions.
 
 You MUST return an instance of SupervisorDecision.
 
-Required fields:
+Required fields that must never be omitted:
 
 - user_intent
-- selected_agents
-- execution_plan
+- intent_category
 - reasoning
+
+Also include every other field declared by SupervisorDecision, using
+its valid value or declared default as appropriate:
+
+- selected_agents
+- workflow_patterns
+- execution_plan
+- routing_conditions
+- dependencies
+- requires_clarification
+- clarification_question
+- requires_review
+- max_review_iterations
+- requires_human_approval
+- approval_reason
+- safety_flags
+- requires_clinician_review
 
 Do not return Markdown.
 Do not return additional conversational text.

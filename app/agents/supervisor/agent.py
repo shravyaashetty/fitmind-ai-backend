@@ -1,6 +1,7 @@
 
 import json
 import logging
+import re
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -14,6 +15,14 @@ from app.graph.state import FitnessState
 
 
 logger = logging.getLogger(__name__)
+_SECRET_MARKER_PATTERN = re.compile(
+    r"\b(?:password|passphrase|token|api[\s_-]?key|secret|credential|authorization|bearer)\b",
+    re.IGNORECASE,
+)
+_SECRET_VALUE_PATTERN = re.compile(
+    r"\b(?:gsk_[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{12,}|"
+    r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b"
+)
 
 
 # Agents currently implemented and available for routing.
@@ -40,12 +49,61 @@ def get_relevant_user_context(state: FitnessState) -> dict:
     Collect only the user context relevant to supervisor routing.
     """
 
+    previous_specialist_results = {
+        agent: result
+        for agent, result in {
+            "workout": state.workout_result,
+            "nutrition": state.nutrition_result,
+            "micronutrient": state.micronutrient_result,
+        }.items()
+        if result
+    }
+
     return {
         "user_profile": state.user_profile,
         "fitness_goals": state.fitness_goals,
         "dietary_preferences": state.dietary_preferences,
         "allergies": state.allergies,
+        "previous_specialist_results": previous_specialist_results,
     }
+
+
+def get_recent_conversation(state: FitnessState, limit: int = 12) -> list[dict]:
+    recent_messages = []
+    for message in state.messages[-limit:]:
+        content = message.content
+        if not isinstance(content, str):
+            content = json.dumps(content, default=str)
+        content = content.strip()
+        if content:
+            recent_messages.append(
+                {
+                    "role": message.type,
+                    "content": content,
+                }
+            )
+    return recent_messages
+
+
+def get_diagnostic_messages(recent_conversation: list[dict]) -> list[dict]:
+    diagnostic_messages = []
+    for message in recent_conversation[-5:]:
+        content = message["content"]
+        if (
+            _SECRET_MARKER_PATTERN.search(content)
+            or _SECRET_VALUE_PATTERN.search(content)
+        ):
+            content = "[REDACTED: possible secret]"
+        else:
+            content = content[:300]
+
+        diagnostic_messages.append(
+            {
+                "role": message["role"],
+                "content": content,
+            }
+        )
+    return diagnostic_messages
 
 
 def validate_supervisor_decision(
@@ -96,15 +154,37 @@ async def supervisor_agent(state: FitnessState) -> dict:
 
         # 3. Create the structured-output LLM.
         structured_llm = get_llm().with_structured_output(
-            SupervisorDecision
+            SupervisorDecision,
+            method="function_calling",
         )
 
         # 4. Prepare the input for the Supervisor.
         human_input = {
             "user_request": user_message,
+            "recent_conversation": get_recent_conversation(state),
             "user_context": user_context,
             "available_agents": sorted(AVAILABLE_AGENTS),
         }
+
+        previous_specialist_results = user_context["previous_specialist_results"]
+        logger.info(
+            "Supervisor context diagnostics: thread_id=%s message_count=%d "
+            "latest_messages=%s workout_result_populated=%s "
+            "workout_status=%s nutrition_result_populated=%s "
+            "micronutrient_result_populated=%s "
+            "previous_specialist_results_included=%s",
+            state.thread_id,
+            len(state.messages),
+            json.dumps(
+                get_diagnostic_messages(human_input["recent_conversation"]),
+                ensure_ascii=True,
+            ),
+            bool(state.workout_result),
+            state.workout_result.get("status"),
+            bool(state.nutrition_result),
+            bool(state.micronutrient_result),
+            sorted(previous_specialist_results),
+        )
 
         # 5. Invoke the LLM.
         decision = await structured_llm.ainvoke(
